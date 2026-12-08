@@ -12,7 +12,7 @@ function requireFirebaseConfig() {
 }
 
 function friendlyAuthError(payload, fallback) {
-  const raw = payload?.error?.message;
+  const raw = payload?.error?.message ?? payload?.error;
   const code = typeof raw === 'string' ? raw.split(' : ')[0] : '';
   const messages = {
     EMAIL_EXISTS: 'An account with this email already exists.',
@@ -24,7 +24,7 @@ function friendlyAuthError(payload, fallback) {
     USER_DISABLED: 'This account has been disabled.',
     TOO_MANY_ATTEMPTS_TRY_LATER: 'Too many attempts. Please wait and try again.',
   };
-  return new Error(messages[code] || raw || fallback);
+  return new Error(messages[code] || (typeof raw === 'string' && raw) || fallback);
 }
 
 async function jsonRequest(url, options = {}) {
@@ -101,6 +101,16 @@ function authed(path, token) {
   requireFirebaseConfig();
   if (!token) throw new Error('Your session is unavailable. Please sign in again.');
   return `${DATABASE_URL}/${path}.json?auth=${encodeURIComponent(token)}`;
+}
+
+export async function getAccountLocation({ userId, token }, signal) {
+  return jsonRequest(authed(`userLocations/${encodeURIComponent(userId)}`, token), { signal });
+}
+
+export async function saveAccountLocation({ userId, token }, location, signal) {
+  return jsonRequest(authed(`userLocations/${encodeURIComponent(userId)}`, token), {
+    method: 'PUT', body: JSON.stringify(location), signal,
+  });
 }
 
 function records(payload) { return payload && typeof payload === 'object' ? Object.entries(payload) : []; }
@@ -368,23 +378,44 @@ export async function addMedicalEquipment(entry, token, user) {
   return { id: payload.name, ...record };
 }
 
-export async function getReports(token) {
-  const payload = await jsonRequest(authed('faultReports', token));
-  return records(payload).map(([id, item]) => ({
+export async function getReports({ role, userId, token }) {
+  let payload;
+  let needsLocation = false;
+  if (role === 'technician') {
+    ({ reports: payload, needsLocation } = await technicianQueueRequest(token));
+  } else {
+    const query = role === 'doctor' ? `&orderBy=%22reportedById%22&equalTo=${encodeURIComponent(JSON.stringify(userId))}` : '';
+    payload = await jsonRequest(authed('faultReports', token) + query);
+  }
+
+  const reports = records(payload).map(([id, item]) => ({
     id, equipmentId: item.equipmentId || '', hospitalId: item.hospitalId || '', hospitalName: item.hospitalName || '',
     device: item.device, faultTitle: item.faultTitle || '', description: item.description || '',
+    technicianLocationRange: item.technicianLocationRange,
     status: item.status === 'Approved' || item.status === 'Accepted' ? 'Approved' : 'Pending',
     reportedById: item.reportedById, doctorEmail: item.doctorEmail,
     technicianId: item.technicianId, technicianEmail: item.technicianEmail,
     createdAt: item.createdAt, approvedAt: item.approvedAt,
   })).filter((item) => item.device).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  return { reports, needsLocation };
 }
 
 export async function addReport(report, token, user) {
   if (user.role !== 'doctor') throw new Error('Only doctors can submit equipment fault reports.');
   const hospitalId = report.hospitalId?.trim();
   if (!hospitalId) throw new Error('Select an assigned hospital workspace before reporting a fault.');
-  const mapping = await jsonRequest(authed(`doctorHospitalMappings/${encodeURIComponent(user.userId)}`, token));
+  const rangeInput = String(report.technicianLocationRange ?? '').trim();
+  const technicianLocationRange = Number(rangeInput);
+  if (!rangeInput || !Number.isFinite(technicianLocationRange) || technicianLocationRange < 0) {
+    throw new Error('Enter a technician location range of 0 km or more.');
+  }
+  const [mapping, location] = await Promise.all([
+    jsonRequest(authed(`doctorHospitalMappings/${encodeURIComponent(user.userId)}`, token)),
+    getAccountLocation(user),
+  ]);
+  if (!Number.isFinite(location?.latitude) || !Number.isFinite(location?.longitude)) {
+    throw new Error('Save your current location in Overview before submitting a fault report.');
+  }
   const assignedHospitalIds = Array.isArray(mapping?.hospitalIds) ? mapping.hospitalIds.filter(Boolean) : [];
   if (!assignedHospitalIds.includes(hospitalId)) throw new Error('This hospital is not assigned to your doctor account.');
   const [hospital, equipment] = await Promise.all([
@@ -399,6 +430,8 @@ export async function addReport(report, token, user) {
     equipmentId: report.equipmentId,
     device: equipment.equipmentName,
     faultTitle: report.faultTitle.trim(),
+    technicianLocationRange,
+    technicianLocationRangeUnit: 'km',
     description: report.description.trim(),
     image: { data: report.imageBase64, mimeType: report.imageMimeType, fileName: report.imageFileName || 'fault.jpg' },
     status: 'Pending', reportedByRole: 'doctor', reportedById: user.userId,
@@ -408,10 +441,16 @@ export async function addReport(report, token, user) {
   return { id: payload.name, ...record };
 }
 
-export async function approveReport(id, token, user) {
-  const approval = { status: 'Approved', technicianId: user.userId, technicianEmail: user.email, approvedAt: new Date().toISOString() };
-  await jsonRequest(authed(`faultReports/${encodeURIComponent(id)}`, token), { method: 'PATCH', body: JSON.stringify(approval) });
-  return approval;
+function technicianQueueRequest(token, reportId) {
+  const query = reportId ? `?reportId=${encodeURIComponent(reportId)}` : '';
+  return jsonRequest(`/api/technician/faults${query}`, {
+    method: reportId ? 'PATCH' : 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function approveReport(id, token) {
+  return technicianQueueRequest(token, id);
 }
 
 export async function getDevices(token) {

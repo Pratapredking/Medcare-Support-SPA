@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, Bell, Box,
   BriefcaseMedical, Building2, Camera, Check, CheckCircle2, ChevronDown, ChevronRight,
@@ -7,6 +7,7 @@ import {
   Stethoscope, Store, Trash2, Upload, UserCog, UserRound, Wrench, X,
 } from 'lucide-react';
 import * as api from './api';
+import AccountLocation from './AccountLocation';
 import teamIllustration from '../assets/medicare-team.png';
 
 const SESSION_KEY = 'medicare-session';
@@ -264,7 +265,7 @@ function ReportRow({ report, technician, approving, onApprove }) {
       <div className="report-row__body">
         <div className="report-row__top"><div><h3>{report.device}</h3><p>{report.faultTitle || 'Equipment fault'}</p></div><StatusBadge status={report.status} /></div>
         {report.description ? <p className="report-row__description">{report.description}</p> : null}
-        <div className="report-row__meta"><span>{formatDate(report.createdAt)}</span>{report.hospitalName ? <span><Building2 size={13} /> {report.hospitalName}</span> : null}{report.doctorEmail ? <span><Mail size={13} /> {report.doctorEmail}</span> : null}</div>
+        <div className="report-row__meta"><span>{formatDate(report.createdAt)}</span>{report.hospitalName ? <span><Building2 size={13} /> {report.hospitalName}</span> : null}{report.doctorEmail ? <span><Mail size={13} /> {report.doctorEmail}</span> : null}{Number.isFinite(report.technicianLocationRange) ? <span>{report.technicianLocationRange} km technician range</span> : null}</div>
         {technician && report.status === 'Pending' ? <Button loading={approving} onClick={() => onApprove(report)} icon={CheckCircle2} className="report-row__approve">{approving ? 'Approving…' : 'Approve report'}</Button> : null}
         {!technician && report.status === 'Approved' && report.technicianEmail ? <a className="contact-link" href={`mailto:${report.technicianEmail}`}><Mail size={15} /> Contact technician · {report.technicianEmail}</a> : null}
       </div>
@@ -272,7 +273,7 @@ function ReportRow({ report, technician, approving, onApprove }) {
   );
 }
 
-function Dashboard({ session, reports, devices, loading, error, onNavigate, onRefresh, onApprove, approvingId, doctorHospitals = [], activeHospital, primaryHospitalId, hospitalContextLoading, hospitalContextError, onHospitalChange }) {
+function Dashboard({ session, reports, devices, loading, error, onNavigate, onRefresh, onLocationSaved, onApprove, approvingId, doctorHospitals = [], activeHospital, primaryHospitalId, hospitalContextLoading, hospitalContextError, onHospitalChange }) {
   const isTechnician = session.role === 'technician';
   const isAdmin = session.role === 'admin';
   const isDoctor = session.role === 'doctor';
@@ -288,6 +289,7 @@ function Dashboard({ session, reports, devices, loading, error, onNavigate, onRe
   return (
     <div>
       <PageIntro eyebrow="OVERVIEW" title={`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${name}`} description={isAdmin ? 'Manage users, hospital affiliations, and activity across the network.' : isTechnician ? 'Review incoming equipment issues and keep clinical teams moving.' : 'Track equipment faults, approvals, and shared marketplace listings.'} action={<Button variant="secondary" icon={RefreshCw} onClick={onRefresh} loading={loading}>Refresh</Button>} />
+      <AccountLocation key={session.userId} session={session} onSaved={onLocationSaved} />
       {isDoctor ? (
         <section className="doctor-workspace-card" aria-label="Active hospital workspace">
           <span className="doctor-workspace-card__icon"><Building2 size={24} /></span>
@@ -354,7 +356,7 @@ function Dashboard({ session, reports, devices, loading, error, onNavigate, onRe
   );
 }
 
-function ReportsPage({ session, reports, loading, error, onRefresh, onApprove, approvingId }) {
+function ReportsPage({ session, reports, loading, error, needsLocation, onRefresh, onApprove, approvingId }) {
   const isTechnician = session.role === 'technician';
   const isAdmin = session.role === 'admin';
   const [filter, setFilter] = useState('all');
@@ -362,9 +364,10 @@ function ReportsPage({ session, reports, loading, error, onRefresh, onApprove, a
   const filtered = filter === 'all' ? base : base.filter((item) => item.status.toLowerCase() === filter);
   return (
     <div>
-      <PageIntro eyebrow="FAULT MANAGEMENT" title={isAdmin ? 'All fault reports' : isTechnician ? 'Fault report queue' : 'My fault reports'} description={isAdmin ? 'Monitor equipment issues and resolution status across the network.' : isTechnician ? 'Review incoming issues from doctors and approve them for follow-up.' : 'Track every equipment issue you have submitted.'} action={<Button variant="secondary" icon={RefreshCw} onClick={onRefresh} loading={loading}>Refresh</Button>} />
+      <PageIntro eyebrow="FAULT MANAGEMENT" title={isAdmin ? 'All fault reports' : isTechnician ? 'Fault report queue' : 'My fault reports'} description={isAdmin ? 'Monitor equipment issues and resolution status across the network.' : isTechnician ? 'Review new faults within range of your saved location.' : 'Track every equipment issue you have submitted.'} action={<Button variant="secondary" icon={RefreshCw} onClick={onRefresh} loading={loading}>Refresh</Button>} />
       <section className="content-card">
         <div className="toolbar"><div className="segmented" aria-label="Filter fault reports">{['all', 'pending', 'approved'].map((value) => <button key={value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{value[0].toUpperCase() + value.slice(1)} <span>{value === 'all' ? base.length : base.filter((item) => item.status.toLowerCase() === value).length}</span></button>)}</div></div>
+        {needsLocation ? <p className="field__hint" role="status">Save your current location in Overview to see nearby fault reports.</p> : null}
         {error ? <div className="inline-error panel-error"><AlertTriangle size={18} />{error}</div> : null}
         {loading && !reports.length ? <div className="loading-block"><LoaderCircle className="spin" /><span>Loading reports…</span></div> : filtered.length ? filtered.map((report) => <ReportRow key={report.id} report={report} technician={isTechnician} approving={approvingId === report.id} onApprove={onApprove} />) : <EmptyState icon={ClipboardPlus} title="No reports found" text="There are no reports matching this filter." />}
       </section>
@@ -569,7 +572,7 @@ function EquipmentEntryPage({ session, onNotify }) {
 }
 
 function FaultForm({ session, activeHospital, hospitalContextLoading, onBack, onSubmit }) {
-  const [form, setForm] = useState({ equipmentId: '', device: '', faultTitle: '', description: '' });
+  const [form, setForm] = useState({ equipmentId: '', device: '', faultTitle: '', technicianLocationRange: '', description: '' });
   const [equipment, setEquipment] = useState([]);
   const [equipmentLoading, setEquipmentLoading] = useState(true);
   const [equipmentError, setEquipmentError] = useState('');
@@ -760,6 +763,7 @@ function FaultForm({ session, activeHospital, hospitalContextLoading, onBack, on
             </div>
             <Field label="Fault / defect *" placeholder="e.g. Display not working" value={form.faultTitle} onChange={update('faultTitle')} error={errors.faultTitle} hint="Briefly summarize the problem with the selected equipment." />
           </div>
+          <Field label="Technician location range (km) *" type="number" min="0" step="any" required placeholder="e.g. 100" value={form.technicianLocationRange} onChange={update('technicianLocationRange')} />
           <Field label="Fault description *" multiline rows="5" placeholder="Describe the issue, when it started, and any symptoms…" value={form.description} onChange={update('description')} error={errors.description} />
           <label className="upload-field">
             <span className="field__label">Fault image *</span>
@@ -1096,6 +1100,8 @@ function ConfirmDialog({ device, busy, onCancel, onConfirm }) {
 function AppShell({ session, onLogout }) {
   const [view, setView] = useState(() => window.location.hash.slice(1) || 'dashboard');
   const [reports, setReports] = useState([]);
+  const [reportsNeedLocation, setReportsNeedLocation] = useState(false);
+  const reportRequestSequence = useRef(0);
   const [devices, setDevices] = useState([]);
   const [reportsError, setReportsError] = useState('');
   const [devicesError, setDevicesError] = useState('');
@@ -1114,11 +1120,27 @@ function AppShell({ session, onLogout }) {
   const isDoctor = session.role === 'doctor';
   const isTechnician = session.role === 'technician';
   const isAdmin = session.role === 'admin';
+  const technicianReportView = isTechnician && (view === 'reports' || view === 'report');
 
   const refreshReports = useCallback(async () => {
+    const request = ++reportRequestSequence.current;
     setLoadingReports(true); setReportsError('');
-    try { setReports(await api.getReports(session.token)); } catch (error) { setReportsError(messageOf(error, 'Unable to load fault reports.')); } finally { setLoadingReports(false); }
-  }, [session.token]);
+    try {
+      const { reports: latest, needsLocation } = await api.getReports(session);
+      if (request === reportRequestSequence.current) {
+        setReports(latest);
+        setReportsNeedLocation(needsLocation);
+      }
+    } catch (error) {
+      if (request === reportRequestSequence.current) {
+        if (session.role === 'technician') setReports([]);
+        setReportsNeedLocation(false);
+        setReportsError(messageOf(error, 'Unable to load fault reports.'));
+      }
+    } finally {
+      if (request === reportRequestSequence.current) setLoadingReports(false);
+    }
+  }, [session]);
   const refreshDevices = useCallback(async () => {
     setLoadingDevices(true); setDevicesError('');
     try { setDevices(await api.getDevices(session.token)); } catch (error) { setDevicesError(messageOf(error, 'Unable to load marketplace devices.')); } finally { setLoadingDevices(false); }
@@ -1141,7 +1163,8 @@ function AppShell({ session, onLogout }) {
       setHospitalContextLoading(false);
     }
   }, [session.role, session.token, session.userId]);
-  useEffect(() => { void refreshReports(); void refreshDevices(); void refreshDoctorHospitals(); }, [refreshReports, refreshDevices, refreshDoctorHospitals]);
+  useEffect(() => { void refreshReports(); }, [refreshReports, technicianReportView]);
+  useEffect(() => { void refreshDevices(); void refreshDoctorHospitals(); }, [refreshDevices, refreshDoctorHospitals]);
   useEffect(() => {
     const onHash = () => setView(window.location.hash.slice(1) || 'dashboard');
     window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash);
@@ -1150,10 +1173,14 @@ function AppShell({ session, onLogout }) {
   async function approve(report) {
     setApprovingId(report.id);
     try {
-      const update = await api.approveReport(report.id, session.token, session);
+      const update = await api.approveReport(report.id, session.token);
       setReports((current) => current.map((item) => item.id === report.id ? { ...item, ...update } : item));
       setToast({ title: 'Fault report approved', message: `${report.device} has moved out of the pending queue.` });
-    } catch (error) { setToast({ type: 'error', title: 'Approval failed', message: messageOf(error) }); } finally { setApprovingId(''); }
+      void refreshReports();
+    } catch (error) {
+      setToast({ type: 'error', title: 'Approval failed', message: messageOf(error) });
+      void refreshReports();
+    } finally { setApprovingId(''); }
   }
   async function createDevice(form) {
     try {
@@ -1210,8 +1237,8 @@ function AppShell({ session, onLogout }) {
           <div className="topbar__right"><span className="online-indicator"><i /> Systems online</span><IconButton label="Notifications"><Bell size={19} /></IconButton><div className="avatar">{session.email.slice(0, 1).toUpperCase()}</div></div>
         </header>
         <main className="workspace">
-          {view === 'dashboard' ? <Dashboard session={session} reports={reports} devices={devices} loading={loadingReports || loadingDevices || hospitalContextLoading} error={reportsError || devicesError} onNavigate={navigate} onRefresh={() => { void refreshReports(); void refreshDevices(); void refreshDoctorHospitals(); }} onApprove={approve} approvingId={approvingId} doctorHospitals={doctorHospitals} activeHospital={activeHospital} primaryHospitalId={primaryHospitalId} hospitalContextLoading={hospitalContextLoading} hospitalContextError={hospitalContextError} onHospitalChange={switchHospital} /> : null}
-          {view === 'reports' ? <ReportsPage session={session} reports={reports} loading={loadingReports} error={reportsError} onRefresh={refreshReports} onApprove={approve} approvingId={approvingId} /> : null}
+          {view === 'dashboard' ? <Dashboard session={session} reports={reports} devices={devices} loading={loadingReports || loadingDevices || hospitalContextLoading} error={reportsError || devicesError} onNavigate={navigate} onRefresh={() => { void refreshReports(); void refreshDevices(); void refreshDoctorHospitals(); }} onLocationSaved={isTechnician ? refreshReports : undefined} onApprove={approve} approvingId={approvingId} doctorHospitals={doctorHospitals} activeHospital={activeHospital} primaryHospitalId={primaryHospitalId} hospitalContextLoading={hospitalContextLoading} hospitalContextError={hospitalContextError} onHospitalChange={switchHospital} /> : null}
+          {view === 'reports' || technicianReportView ? <ReportsPage session={session} reports={reports} loading={loadingReports} error={reportsError} needsLocation={reportsNeedLocation} onRefresh={refreshReports} onApprove={approve} approvingId={approvingId} /> : null}
           {view === 'manage-hospitals' && isAdmin ? <ManageHospitalsPage session={session} onNotify={setToast} /> : null}
           {view === 'manage-hospitals' && !isAdmin ? <div className="content-card"><EmptyState icon={ShieldCheck} title="Administrator access required" text="Only Admin accounts can create and view hospital directory records." action={<Button onClick={() => navigate('dashboard')}>Return to overview</Button>} /></div> : null}
           {view === 'doctor-hospitals' && isAdmin ? <DoctorHospitalMapping session={session} onNotify={setToast} /> : null}
@@ -1221,7 +1248,6 @@ function AppShell({ session, onLogout }) {
           {view === 'marketplace' ? <Marketplace session={session} devices={devices} loading={loadingDevices} error={devicesError} onRefresh={refreshDevices} onNavigate={navigate} onDelete={setDeleteTarget} deletingId={deletingId} /> : null}
           {view === 'add-device' ? <DeviceForm onBack={() => navigate('marketplace')} onSubmit={createDevice} /> : null}
           {view === 'report' && isDoctor ? <FaultForm session={session} activeHospital={activeHospital} hospitalContextLoading={hospitalContextLoading} onBack={() => navigate('dashboard')} onSubmit={createReport} /> : null}
-          {view === 'report' && isTechnician ? <ReportsPage session={session} reports={reports} loading={loadingReports} error={reportsError} onRefresh={refreshReports} onApprove={approve} approvingId={approvingId} /> : null}
         </main>
       </div>
       <Toast toast={toast} onClose={() => setToast(null)} />

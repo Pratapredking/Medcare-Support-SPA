@@ -15,6 +15,19 @@
         }
       }
     },
+    "userLocations": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['latitude', 'longitude', 'accuracy', 'capturedAt'])",
+        "latitude": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+        "longitude": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+        "accuracy": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "capturedAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
+        "label": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200" },
+        "$other": { ".validate": false }
+      }
+    },
     "hospitals": {
       ".read": "auth != null",
       ".write": "auth != null && root.child('userProfiles').child(auth.uid).child('role').val() === 'admin'",
@@ -58,9 +71,13 @@
       }
     },
     "faultReports": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('userProfiles').child(auth.uid).child('role').val() === 'admin' || (root.child('userProfiles').child(auth.uid).child('role').val() === 'doctor' && query.orderByChild === 'reportedById' && query.equalTo === auth.uid))",
+      ".indexOn": ["reportedById", "status", "technicianId"],
       "$reportId": {
-        ".write": "auth != null && ((!data.exists() && root.child('userProfiles').child(auth.uid).child('role').val() === 'doctor' && newData.child('reportedById').val() === auth.uid && newData.hasChildren(['hospitalId', 'hospitalName', 'equipmentId']) && root.child('medicalEquipmentCatalog').child(newData.child('equipmentId').val()).child('hospitalId').val() === newData.child('hospitalId').val() && root.child('hospitals').child(newData.child('hospitalId').val()).child('name').val() === newData.child('hospitalName').val()) || (data.exists() && root.child('userProfiles').child(auth.uid).child('role').val() === 'technician'))"
+        ".read": "auth != null && root.child('userProfiles').child(auth.uid).child('role').val() === 'doctor' && data.child('reportedById').val() === auth.uid",
+        ".write": "auth != null && !data.exists() && root.child('userProfiles').child(auth.uid).child('role').val() === 'doctor' && newData.child('reportedById').val() === auth.uid && newData.child('status').val() === 'Pending' && newData.hasChildren(['hospitalId', 'hospitalName', 'equipmentId', 'technicianLocationRange', 'technicianLocationRangeUnit']) && root.child('userLocations').child(auth.uid).hasChildren(['latitude', 'longitude']) && root.child('medicalEquipmentCatalog').child(newData.child('equipmentId').val()).child('hospitalId').val() === newData.child('hospitalId').val() && root.child('hospitals').child(newData.child('hospitalId').val()).child('name').val() === newData.child('hospitalName').val()",
+        "technicianLocationRange": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "technicianLocationRangeUnit": { ".validate": "newData.val() === 'km'" }
       }
     },
     "marketplace": {

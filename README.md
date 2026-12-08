@@ -41,6 +41,16 @@ When a Doctor signs in, the dashboard loads `doctorHospitalMappings/{doctorUid}`
 firebase deploy --only database
 ```
 
+## Account location
+
+The dashboard's **Your Current Location** card uses browser location permission on HTTPS or localhost. Each update replaces the signed-in user's saved location at `userLocations/{uid}` in Firebase Realtime Database. Deploy the database rules above to enable owner-only access. The browser sends newly captured coordinates to BigDataCloud for the place name. If that lookup fails or a saved location has no label, the browser looks up a nearby city using bundled [GeoNames data](https://www.geonames.org/) via [cities.json](https://github.com/lutangar/cities.json) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Approximate results are prefixed with “Near”.
+
+## Technician fault queue
+
+Doctors save their location in Overview and enter a non-negative range in kilometers on each new report. A technician with a saved location sees pending reports when the straight-line distance between the two saved locations is at most the report's range. Updating a saved location affects future queue refreshes. Older reports without a range or a doctor's saved location remain visible to their doctor and administrators. Technicians retain access to reports they previously approved.
+
+The queue and approval endpoint (`/api/technician/faults`) uses Firebase Admin on the server. Set `FIREBASE_SERVICE_ACCOUNT_JSON` to the project's service account JSON as a server-side secret in Vercel or the local `.env`. Locally, you can alternatively set `GOOGLE_APPLICATION_CREDENTIALS` in the shell to the path of the service account file. Deploy the updated database rules to require the range on new submissions and prevent direct technician reads or writes of fault reports. Use the server endpoint for both operations. Never prefix server credentials with `VITE_`.
+
 ## Production build
 
 ```bash
@@ -49,6 +59,17 @@ npm run preview
 ```
 
 The production bundle is written to `dist/`.
+
+## Doctor fault-list API
+
+The Vercel Function at `GET /api/doctor/faults` returns only fault reports created by the authenticated Doctor account. Authenticate with a Firebase **user ID token**, not the Firebase Web API key:
+
+```bash
+curl "https://medcare-support-spa.vercel.app/api/doctor/faults?status=Pending" \
+  -H "Authorization: Bearer <FIREBASE_ID_TOKEN>"
+```
+
+Optional filters are `status=Pending|Approved` and `hospitalId=<assigned-hospital-id>`. The endpoint derives the doctor UID from the token, verifies the Doctor role and hospital assignment, and excludes base64 fault images from list responses. Configure `FIREBASE_API_KEY` and `FIREBASE_DATABASE_URL` in Vercel, or retain the existing `VITE_FIREBASE_API_KEY` and `VITE_FIREBASE_DATABASE_URL` variables as fallbacks.
 
 ## Application structure
 
