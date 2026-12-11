@@ -338,7 +338,7 @@ function Dashboard({ session, reports, devices, loading, error, onNavigate, onRe
       {error ? <div className="inline-error panel-error"><AlertTriangle size={18} /><span>{error}</span><button onClick={onRefresh}>Try again</button></div> : null}
       <div className="dashboard-columns">
         <section className="content-card">
-          <div className="section-heading"><div><span className="eyebrow">{isAdmin ? 'NETWORK ACTIVITY' : isTechnician ? 'ACTION NEEDED' : 'FAULT TRACKING'}</span><h2>{isAdmin ? 'Recent reports' : isTechnician ? 'Pending reports' : 'My recent reports'}</h2></div><button className="text-button" onClick={() => onNavigate('reports')}>View all <ChevronRight size={16} /></button></div>
+          <div className="section-heading"><div><span className="eyebrow">{isAdmin ? 'NETWORK ACTIVITY' : isTechnician ? 'ACTION NEEDED' : 'FAULT TRACKING'}</span><h2>{isAdmin ? 'Recent reports' : isTechnician ? 'Pending Device List' : 'My recent reports'}</h2></div><button className="text-button" onClick={() => onNavigate('reports')}>View all <ChevronRight size={16} /></button></div>
           {loading && !reports.length ? <div className="loading-block"><LoaderCircle className="spin" /><span>Loading fault reports…</span></div> : visibleReports.length ? visibleReports.slice(0, 3).map((report) => <ReportRow key={report.id} report={report} technician={isTechnician} approving={approvingId === report.id} onApprove={onApprove} />) : <EmptyState icon={BadgeCheck} title="All clear" text={isAdmin ? 'There is no fault-report activity yet.' : isTechnician ? 'There are no pending reports right now.' : 'Your fault reports will appear here.'} />}
         </section>
         <aside className="content-card quick-card">
