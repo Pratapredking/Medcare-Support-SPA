@@ -1,5 +1,6 @@
 import { createPrivateKey } from 'node:crypto';
-import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
+import { readFileSync } from 'node:fs';
+import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getDatabase } from 'firebase-admin/database';
 import { JWT } from 'google-auth-library';
@@ -42,14 +43,23 @@ function serviceAccountOptions(serviceAccountJson) {
 export function getFaultServices(env) {
   const databaseURL = env.FIREBASE_DATABASE_URL || env.VITE_FIREBASE_DATABASE_URL;
   const serviceAccount = env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!databaseURL || (!serviceAccount && !env.GOOGLE_APPLICATION_CREDENTIALS)) {
+  const serviceAccountPath = env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (!databaseURL || (!serviceAccount && !serviceAccountPath)) {
     throw new Error('Missing Firebase server configuration.');
   }
+
+  // Vite's loadEnv() returns GOOGLE_APPLICATION_CREDENTIALS in the supplied env
+  // object, but it does not add it to process.env. applicationDefault() only
+  // consults process.env, so local technician requests were initialized without
+  // the configured service account and valid ID tokens were reported as expired.
+  const credential = serviceAccount
+    ? serviceAccountOptions(serviceAccount)
+    : serviceAccountOptions(readFileSync(serviceAccountPath, 'utf8'));
 
   const name = 'technician-fault-queue';
   const app = getApps().find((candidate) => candidate.name === name) ?? initializeApp({
     databaseURL,
-    ...(serviceAccount ? serviceAccountOptions(serviceAccount) : { credential: applicationDefault() }),
+    ...credential,
   }, name);
   return { auth: getAuth(app), db: getDatabase(app) };
 }

@@ -265,8 +265,13 @@ function ReportRow({ report, technician, approving, onApprove }) {
       <div className="report-row__body">
         <div className="report-row__top"><div><h3>{report.device}</h3><p>{report.faultTitle || 'Equipment fault'}</p></div><StatusBadge status={report.status} /></div>
         {report.description ? <p className="report-row__description">{report.description}</p> : null}
-        <div className="report-row__meta"><span>{formatDate(report.createdAt)}</span>{report.hospitalName ? <span><Building2 size={13} /> {report.hospitalName}</span> : null}{report.doctorEmail ? <span><Mail size={13} /> {report.doctorEmail}</span> : null}{Number.isFinite(report.technicianLocationRange) ? <span>{report.technicianLocationRange} km technician range</span> : null}</div>
-        {technician && report.status === 'Pending' ? <Button loading={approving} onClick={() => onApprove(report)} icon={CheckCircle2} className="report-row__approve">{approving ? 'Approving…' : 'Approve report'}</Button> : null}
+        <div className="report-row__meta">
+          <span>{formatDate(report.createdAt)}</span>
+          {report.hospitalName ? <span><Building2 size={13} /> {report.hospitalName}</span> : null}
+          {report.doctorEmail ? <span><Mail size={13} /> {report.doctorEmail}</span> : null}
+          {!technician && Number.isFinite(report.technicianLocationRange) ? <span>{report.technicianLocationRange} km technician range</span> : null}
+        </div>
+        {technician && report.status === 'Pending' ? <Button loading={approving} onClick={() => onApprove(report)} icon={CheckCircle2} className="report-row__approve">{approving ? 'Approving…' : 'Approve'}</Button> : null}
         {!technician && report.status === 'Approved' && report.technicianEmail ? <a className="contact-link" href={`mailto:${report.technicianEmail}`}><Mail size={15} /> Contact technician · {report.technicianEmail}</a> : null}
       </div>
     </article>
